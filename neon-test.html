@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-g0cw82EjE96k13ie9kAZPK6MdpmQtTTyvW6nhcbtzIk='; connect-src https://ep-empty-dawn-bh09iyup.neonauth.c-10.eu-central-1.aws.neon.tech https://ep-empty-dawn-bh09iyup.apirest.c-10.eu-central-1.aws.neon.tech; base-uri 'none'; form-action 'none'">
+<title>دفتر برو | اختبار الدخول على الموبايل</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f7fc;color:#182842;font:16px/1.6 system-ui,sans-serif;padding:18px}main{margin:10px auto;max-width:430px;border-radius:14px;border:1px solid #dbe4f2;background:white;padding:22px}h1{font-size:24px;color:#1b4c9e;margin:0}p{margin:0 0 15px}label{display:block;margin-bottom:12px;font-weight:600}input,select,button{font:inherit;width:100%;min-height:46px;border-radius:8px;margin-top:4px;padding:8px 10px}input,select{border:1px solid #a8b8d2;background:white;color:#182842}button{background:#1b4c9e;border:0;color:#fff;font-weight:700;cursor:pointer}button.secondary{background:#e7effb;color:#193767}button:disabled{opacity:.55}#status{padding:10px;border-radius:8px;background:#edf3fd;margin-top:14px}#status[data-kind=ok]{background:#e6f6ed;color:#17472d}#status[data-kind=bad]{background:#fcebea;color:#761b1b}small{display:block;color:#405572}
+</style>
+</head>
+<body><main>
+<h1>اختبار دخول دفتر برو</h1>
+<p>صفحة مؤقتة لاختبار الموبايل. فيها شركتين وهميتين فقط. ما تكتبش كلمة سر حسابك الحقيقي.</p>
+<form id="login" autocomplete="off">
+<label>حساب الاختبار<select id="account"><option value="alpha">شركة أ التجريبية</option><option value="beta">شركة ب التجريبية</option></select></label>
+<label>كلمة سر حساب الاختبار<input id="password" type="password" required autocomplete="off" spellcheck="false" autocapitalize="off"></label>
+<button type="submit">دخول للاختبار</button>
+</form>
+<button type="button" class="secondary" id="reload" hidden>أعد تحميل الصفحة</button>
+<button type="button" class="secondary" id="logout" hidden>خروج من الاختبار</button>
+<div id="status" role="status" aria-live="polite">بنتأكد من حالة الجلسة…</div>
+<small>بعد الدخول، اضغط «أعد تحميل الصفحة». لو رسالة «الجلسة موجودة» فضلت ظاهرة، ابعت النتيجة فقط، من غير كلمة السر.</small>
+</main>
+<script>
+'use strict';
+const auth='https://ep-empty-dawn-bh09iyup.neonauth.c-10.eu-central-1.aws.neon.tech/neondb/auth';
+const api='https://ep-empty-dawn-bh09iyup.apirest.c-10.eu-central-1.aws.neon.tech/neondb/rest/v1';
+const fixtures={alpha:{email:'daftar-alpha-test@example.com',tenant:'test_alpha',name:'أ'},beta:{email:'daftar-beta-test@example.com',tenant:'test_beta',name:'ب'}};
+const form=document.getElementById('login'), pw=document.getElementById('password'), select=document.getElementById('account'), status=document.getElementById('status'), reload=document.getElementById('reload'), logout=document.getElementById('logout'), submit=form.querySelector('button');
+const note=(text,kind='')=>{status.textContent=text;status.dataset.kind=kind;};
+async function req(base,path,body,token){const headers={};if(body)headers['Content-Type']='application/json';if(token)headers.Authorization='Bearer '+token;const r=await fetch(base+path,{method:body?'POST':'GET',headers,credentials:base===auth?'include':'omit',cache:'no-store',...(body?{body:JSON.stringify(body)}:{})});return{ok:r.ok,status:r.status,data:await r.json().catch(()=>null)};}
+function active(on){form.hidden=on;reload.hidden=!on;logout.hidden=!on;}
+async function check(afterLogin){const s=await req(auth,'/get-session');if(!s.ok){active(false);note('تعذر فحص الجلسة (HTTP '+s.status+').','bad');return;}const entry=Object.entries(fixtures).find(([,e])=>s.data?.user?.email===e.email);if(!s.data?.session||!entry){active(false);note(afterLogin?'الدخول اتقبل، لكن الجلسة ما اتحفظتش على المتصفح ده.':'مفيش جلسة محفوظة. اختر حساب الاختبار وسجّل الدخول.',afterLogin?'bad':'');return;}const [id,expected]=entry;const t=await req(auth,'/token');if(!t.ok||!t.data?.token){active(true);note('الجلسة موجودة، لكن الاتصال بالشركة ما اكتملش.','bad');return;}const m=await req(api,'/rpc/mz_whoami',{},t.data.token);const q=await req(api,'/rpc/mz_get',{k:'core'},t.data.token);let fixture='';try{fixture=JSON.parse(q.data?.data||'{}').fixture;}catch{}active(true);if(!m.ok||!q.ok||m.data?.tenant!==expected.tenant||fixture!==id){note('الجلسة موجودة، لكن اختبار الشركة ما نجحش.','bad');return;}note('الجلسة موجودة. الدخول نجح، والبيانات تخص شركة '+expected.name+' التجريبية.','ok');}
+form.addEventListener('submit',async e=>{e.preventDefault();submit.disabled=true;note('بنجرب الدخول…');try{const r=await req(auth,'/sign-in/email',{email:fixtures[select.value].email,password:pw.value,rememberMe:true});if(!r.ok){note('الدخول ما نجحش (HTTP '+r.status+'). راجع كلمة سر حساب الاختبار.','bad');return;}await check(true);}catch{note('تعذر الاتصال بخدمة الاختبار. راجع الإنترنت وجرّب تاني.','bad');}finally{pw.value='';submit.disabled=false;}});
+reload.addEventListener('click',()=>location.reload());
+logout.addEventListener('click',async()=>{try{const r=await req(auth,'/sign-out',{});if(!r.ok)throw Error();location.reload();}catch{note('الخروج ما اكتملش، جرّب تاني.','bad');}});
+check(false).catch(()=>{active(false);note('تعذر فحص الجلسة. راجع الاتصال أو جرّب فتح الرابط في Chrome أو Safari مباشرة.','bad');});
+</script>
+</body></html>
